@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NoteShare — Open Academic Notes Repository</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <!-- Navbar -->
+    <header class="navbar">
+        <div class="container navbar-inner">
+            <div class="brand">
+                <div class="brand-logo">
+                    <i class="fa-solid fa-book-open-reader"></i>
+                </div>
+                <div>
+                    <h1 class="brand-title">NoteShare</h1>
+                    <p class="brand-subtitle">Community Notes Hub</p>
+                </div>
+            </div>
+
+            <div class="nav-actions">
+                <button type="button" id="openUploadBtn" class="btn btn-primary">
+                    <i class="fa-solid fa-cloud-arrow-up"></i>
+                    <span>Upload Notes</span>
+                </button>
+
+                <!-- Logged Out View -->
+                <div id="loggedOutNav">
+                    <button type="button" id="openAuthBtn" class="btn btn-secondary">
+                        <i class="fa-regular fa-user"></i>
+                        <span>Sign Up / Login</span>
+                    </button>
+                </div>
+
+                <!-- Logged In View -->
+                <div id="loggedInNav" class="user-menu hidden">
+                    <div class="user-chip">
+                        <div id="userAvatar" class="avatar">U</div>
+                        <span id="userNameDisplay" class="user-name">User</span>
+                    </div>
+                    <button type="button" id="logoutBtn" title="Logout" class="btn-icon-danger">
+                        <i class="fa-solid fa-right-from-bracket"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="container main-content">
+        <section class="hero">
+            <div class="hero-badge">
+                <i class="fa-solid fa-circle-check"></i>
+                <span>Free Downloads for Everyone • Verified Formats (PDF, PPT, PPTX, DOC, DOCX)</span>
+            </div>
+            <h2 class="hero-title">
+                Share & Download <span class="gradient-text">Study Notes</span>
+            </h2>
+            <p class="hero-desc">
+                Browse and download notes freely. Create an account in seconds to upload your own study material with your name credited on every card.
+            </p>
+        </section>
+
+        <!-- Search & Format Filter Bar -->
+        <section class="filter-bar glass-card">
+            <div class="filter-pills" id="formatFilters">
+                <button type="button" data-format="ALL" class="filter-pill active">All Formats</button>
+                <button type="button" data-format="PDF" class="filter-pill">PDF</button>
+                <button type="button" data-format="PPT" class="filter-pill">PPT / PPTX</button>
+                <button type="button" data-format="DOC" class="filter-pill">DOC / DOCX</button>
+            </div>
+
+            <div class="search-box">
+                <i class="fa-solid fa-magnifying-glass search-icon"></i>
+                <input id="searchInput" type="text" placeholder="Search title, subject, or author...">
+            </div>
+        </section>
+
+        <!-- Notes Grid Section -->
+        <section class="notes-section">
+            <div class="section-header">
+                <h3 class="section-title">
+                    <span>Uploaded Notes</span>
+                    <span id="notesCountBadge" class="count-badge">0</span>
+                </h3>
+            </div>
+
+            <div id="loadingState" class="notes-grid">
+                <div class="glass-card skeleton-card"></div>
+                <div class="glass-card skeleton-card"></div>
+                <div class="glass-card skeleton-card"></div>
+            </div>
+
+            <div id="notesContainer" class="notes-grid hidden"></div>
+
+            <div id="emptyState" class="glass-card empty-state hidden">
+                <div class="empty-icon">
+                    <i class="fa-regular fa-folder-open"></i>
+                </div>
+                <h4>No notes found</h4>
+                <p>Be the first to sign up and upload notes for everyone!</p>
+            </div>
+        </section>
+    </main>
+
+    <!-- AUTH MODAL (Sign Up & Login) -->
+    <div id="authModal" class="modal-overlay hidden">
+        <div class="modal-card glass-card">
+            <button type="button" id="closeAuthBtn" class="modal-close">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+
+            <div class="modal-header">
+                <div class="modal-icon">
+                    <i class="fa-solid fa-user-plus"></i>
+                </div>
+                <h3 id="authTitle">Welcome Back</h3>
+                <p>Your name will automatically appear on notes you upload.</p>
+            </div>
+
+            <!-- Tabs -->
+            <div class="auth-tabs">
+                <button type="button" id="tabLogin" class="auth-tab active">Login</button>
+                <button type="button" id="tabSignup" class="auth-tab">Sign Up</button>
+            </div>
+
+            <form id="authForm" class="form-stack">
+                <div id="nameGroup" class="form-group hidden">
+                    <label for="authName">Your Full Name (Displayed on Uploads)</label>
+                    <input type="text" id="authName" placeholder="e.g. Aditya Chaudhary">
+                </div>
+
+                <div class="form-group">
+                    <label for="authEmail">Email Address</label>
+                    <input type="email" id="authEmail" required placeholder="you@example.com">
+                </div>
+
+                <div class="form-group">
+                    <label for="authPassword">Password</label>
+                    <input type="password" id="authPassword" required minlength="6" placeholder="Minimum 6 characters">
+                </div>
+
+                <button type="submit" id="authSubmitBtn" class="btn btn-primary btn-full">
+                    Login
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- UPLOAD MODAL -->
+    <div id="uploadModal" class="modal-overlay hidden">
+        <div class="modal-card modal-card-lg glass-card">
+            <button type="button" id="closeUploadBtn" class="modal-close">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+
+            <div class="modal-header-left">
+                <h3>
+                    <i class="fa-solid fa-cloud-arrow-up"></i> Upload New Notes
+                </h3>
+                <p>
+                    Uploading as: <strong id="uploadingAsLabel" class="highlight-text">User</strong>
+                </p>
+            </div>
+
+            <form id="uploadForm" class="form-stack">
+                <div class="form-group">
+                    <label for="noteTitle">Note Title *</label>
+                    <input type="text" id="noteTitle" required placeholder="e.g. Data Structures Unit 1-3 Complete Notes">
+                </div>
+
+                <div class="form-group">
+                    <label for="noteSubject">Subject / Course *</label>
+                    <input type="text" id="noteSubject" required placeholder="e.g. Computer Science / DBMS">
+                </div>
+
+                <div class="form-group">
+                    <label for="noteDesc">Short Description (Optional)</label>
+                    <textarea id="noteDesc" rows="2" placeholder="Briefly describe what topics are covered..."></textarea>
+                </div>
+
+                <div class="form-group">
+                    <label>Select File (PDF, PPT, PPTX, DOC, DOCX only) *</label>
+                    <div id="dropZone" class="drop-zone">
+                        <i class="fa-solid fa-file-circle-plus drop-icon"></i>
+                        <p id="selectedFileText" class="drop-text">Click to browse or drag & drop your file here</p>
+                        <p class="drop-subtext">Allowed: .pdf, .ppt, .pptx, .doc, .docx (Max 25 MB)</p>
+                        <input type="file" id="fileInput" accept=".pdf,.ppt,.pptx,.doc,.docx,application/pdf,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="hidden">
+                    </div>
+                    <p id="fileErrorMsg" class="error-msg hidden">
+                        <i class="fa-solid fa-circle-exclamation"></i>
+                        <span>Invalid format! Only PDF, PPT, PPTX, DOC, and DOCX files are allowed.</span>
+                    </p>
+                </div>
+
+                <button type="submit" id="submitUploadBtn" class="btn btn-primary btn-full">
+                    <i class="fa-solid fa-upload"></i>
+                    <span>Publish Notes</span>
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast">
+        <i id="toastIcon" class="fa-solid fa-circle-check"></i>
+        <span id="toastMsg">Notification</span>
+    </div>
+
+    <!-- Supabase JS SDK -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="script.js"></script>
+</body>
+</html>
