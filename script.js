@@ -4,9 +4,14 @@
 const SUPABASE_URL = "https://pjhmznuifdhbvgwfpqry.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_7OCnXhxqs8BzXIxCV7E_0w_EneVq-QO";
 
-const sb = (window.supabase && typeof window.supabase.createClient === "function")
-    ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
-    : null;
+let sb = null;
+try {
+    if (window.supabase && typeof window.supabase.createClient === "function") {
+        sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    }
+} catch (initErr) {
+    console.error("Supabase init error:", initErr);
+}
 
 const ALLOWED_EXTENSIONS = ["pdf", "ppt", "pptx", "doc", "docx"];
 const MAX_FILE_SIZE_MB = 25;
@@ -18,33 +23,46 @@ let searchQuery = "";
 let authMode = "login";
 
 // ==========================================
-// 2. INITIALIZATION
+// 2. IMMEDIATE INITIALIZATION (Fixes missed DOMContentLoaded)
 // ==========================================
-document.addEventListener("DOMContentLoaded", async () => {
+function initApp() {
     setupAuthUI();
     setupUploadUI();
     setupFilterUI();
 
     if (!sb) {
-        showToast("Database connection failed. Check internet & refresh.", "fa-circle-exclamation", "toast-error");
+        alert("Supabase SDK failed to load. Check your internet connection or ad blocker.");
         return;
     }
 
-    await checkUserSession();
-    await fetchNotes();
-});
+    checkUserSession();
+    fetchNotes();
+}
+
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initApp);
+} else {
+    initApp();
+}
 
 // ==========================================
 // 3. MODAL HELPERS
 // ==========================================
 function openModal(modalId) {
     const modal = document.getElementById(modalId);
-    if (modal) modal.classList.remove("hidden");
+    if (!modal) {
+        alert("Modal not found in HTML: " + modalId);
+        return;
+    }
+    modal.classList.remove("hidden");
+    modal.style.display = "flex";
 }
 
 function closeModal(modalId) {
     const modal = document.getElementById(modalId);
-    if (modal) modal.classList.add("hidden");
+    if (!modal) return;
+    modal.classList.add("hidden");
+    modal.style.display = "none";
 }
 
 // ==========================================
@@ -53,8 +71,9 @@ function closeModal(modalId) {
 async function checkUserSession() {
     if (!sb) return;
     try {
-        const { data: { session } } = await sb.auth.getSession();
-        currentUser = session ? session.user : null;
+        const { data, error } = await sb.auth.getSession();
+        if (error) console.error("getSession error:", error.message);
+        currentUser = (data && data.session) ? data.session.user : null;
         updateAuthNavbar();
 
         sb.auth.onAuthStateChange((_event, newSession) => {
@@ -108,50 +127,50 @@ function setupAuthUI() {
     const logoutBtn = document.getElementById("logoutBtn");
 
     if (openAuthBtn) {
-        openAuthBtn.addEventListener("click", (e) => {
+        openAuthBtn.onclick = function (e) {
             e.preventDefault();
             openModal("authModal");
-        });
+        };
     }
 
     if (closeAuthBtn) {
-        closeAuthBtn.addEventListener("click", (e) => {
+        closeAuthBtn.onclick = function (e) {
             e.preventDefault();
             closeModal("authModal");
-        });
+        };
     }
 
     if (authModal) {
-        authModal.addEventListener("click", (e) => {
+        authModal.onclick = function (e) {
             if (e.target === authModal) closeModal("authModal");
-        });
+        };
     }
 
     if (tabLogin && tabSignup) {
-        tabLogin.addEventListener("click", () => {
+        tabLogin.onclick = function () {
             authMode = "login";
             tabLogin.classList.add("active");
             tabSignup.classList.remove("active");
             if (nameGroup) nameGroup.classList.add("hidden");
             if (authTitle) authTitle.textContent = "Welcome Back";
             if (authSubmitBtn) authSubmitBtn.textContent = "Login";
-        });
+        };
 
-        tabSignup.addEventListener("click", () => {
+        tabSignup.onclick = function () {
             authMode = "signup";
             tabSignup.classList.add("active");
             tabLogin.classList.remove("active");
             if (nameGroup) nameGroup.classList.remove("hidden");
             if (authTitle) authTitle.textContent = "Create Account";
             if (authSubmitBtn) authSubmitBtn.textContent = "Sign Up";
-        });
+        };
     }
 
     if (authForm) {
-        authForm.addEventListener("submit", async (e) => {
+        authForm.onsubmit = async function (e) {
             e.preventDefault();
             if (!sb) {
-                showToast("Supabase not connected.", "fa-circle-exclamation", "toast-error");
+                alert("Supabase client is not initialized.");
                 return;
             }
 
@@ -171,19 +190,24 @@ function setupAuthUI() {
                         throw new Error("Please enter your full name so it appears on your uploads.");
                     }
                     const { data, error } = await sb.auth.signUp({
-                        email,
-                        password,
-                        options: { data: { full_name: fullName } }
+                        email: email,
+                        password: password,
+                        options: {
+                            data: { full_name: fullName }
+                        }
                     });
                     if (error) throw error;
 
                     if (data && data.user && !data.session) {
-                        showToast("Account created! Confirm email or disable Confirm Email in Supabase.", "fa-envelope", "toast-info");
+                        alert("Account created! Go to Supabase -> Authentication -> Providers -> Email and turn OFF 'Confirm email', then log in.");
                     } else {
                         showToast(`Welcome, ${fullName}! Account created.`, "fa-circle-check", "toast-success");
                     }
                 } else {
-                    const { error } = await sb.auth.signInWithPassword({ email, password });
+                    const { error } = await sb.auth.signInWithPassword({
+                        email: email,
+                        password: password
+                    });
                     if (error) throw error;
                     showToast("Logged in successfully!", "fa-circle-check", "toast-success");
                 }
@@ -191,6 +215,7 @@ function setupAuthUI() {
                 authForm.reset();
                 closeModal("authModal");
             } catch (err) {
+                alert("Auth Error: " + (err.message || "Authentication failed."));
                 showToast(err.message || "Authentication failed.", "fa-circle-exclamation", "toast-error");
             } finally {
                 if (authSubmitBtn) {
@@ -198,17 +223,17 @@ function setupAuthUI() {
                     authSubmitBtn.textContent = authMode === "signup" ? "Sign Up" : "Login";
                 }
             }
-        });
+        };
     }
 
     if (logoutBtn) {
-        logoutBtn.addEventListener("click", async () => {
+        logoutBtn.onclick = async function () {
             if (!sb) return;
             await sb.auth.signOut();
             currentUser = null;
             updateAuthNavbar();
             showToast("Logged out", "fa-right-from-bracket", "toast-info");
-        });
+        };
     }
 }
 
@@ -251,7 +276,7 @@ function setupUploadUI() {
     const submitUploadBtn = document.getElementById("submitUploadBtn");
 
     if (openUploadBtn) {
-        openUploadBtn.addEventListener("click", (e) => {
+        openUploadBtn.onclick = function (e) {
             e.preventDefault();
             if (!currentUser) {
                 openModal("authModal");
@@ -260,51 +285,53 @@ function setupUploadUI() {
             }
             updateAuthNavbar();
             openModal("uploadModal");
-        });
+        };
     }
 
     if (closeUploadBtn) {
-        closeUploadBtn.addEventListener("click", (e) => {
+        closeUploadBtn.onclick = function (e) {
             e.preventDefault();
             closeModal("uploadModal");
             if (uploadForm) uploadForm.reset();
             if (fileErrorMsg) fileErrorMsg.classList.add("hidden");
             if (selectedFileText) selectedFileText.textContent = "Click to browse or drag & drop your file here";
-        });
+        };
     }
 
     if (uploadModal) {
-        uploadModal.addEventListener("click", (e) => {
+        uploadModal.onclick = function (e) {
             if (e.target === uploadModal) closeModal("uploadModal");
-        });
+        };
     }
 
     if (dropZone && fileInput) {
-        dropZone.addEventListener("click", () => fileInput.click());
+        dropZone.onclick = function () {
+            fileInput.click();
+        };
 
-        dropZone.addEventListener("dragover", (e) => {
+        dropZone.ondragover = function (e) {
             e.preventDefault();
             dropZone.classList.add("drag-active");
-        });
+        };
 
-        dropZone.addEventListener("dragleave", () => {
+        dropZone.ondragleave = function () {
             dropZone.classList.remove("drag-active");
-        });
+        };
 
-        dropZone.addEventListener("drop", (e) => {
+        dropZone.ondrop = function (e) {
             e.preventDefault();
             dropZone.classList.remove("drag-active");
             if (e.dataTransfer.files.length) {
                 fileInput.files = e.dataTransfer.files;
                 handleFileSelection(e.dataTransfer.files[0]);
             }
-        });
+        };
 
-        fileInput.addEventListener("change", (e) => {
+        fileInput.onchange = function (e) {
             if (e.target.files.length) {
                 handleFileSelection(e.target.files[0]);
             }
-        });
+        };
     }
 
     function handleFileSelection(file) {
@@ -326,11 +353,11 @@ function setupUploadUI() {
     }
 
     if (uploadForm) {
-        uploadForm.addEventListener("submit", async (e) => {
+        uploadForm.onsubmit = async function (e) {
             e.preventDefault();
 
             if (!currentUser) {
-                showToast("Session expired. Please login again.", "fa-circle-exclamation", "toast-error");
+                alert("Please log in first.");
                 return;
             }
 
@@ -370,9 +397,9 @@ function setupUploadUI() {
                     .getPublicUrl(storagePath);
 
                 const { error: dbError } = await sb.from("notes").insert([{
-                    title,
-                    subject,
-                    description,
+                    title: title,
+                    subject: subject,
+                    description: description,
                     file_name: file.name,
                     file_ext: validation.ext,
                     file_size: validation.sizeFormatted,
@@ -391,6 +418,7 @@ function setupUploadUI() {
                 await fetchNotes();
 
             } catch (err) {
+                alert("Upload Error: " + err.message);
                 showToast("Upload failed: " + err.message, "fa-circle-exclamation", "toast-error");
             } finally {
                 if (submitUploadBtn) {
@@ -398,7 +426,7 @@ function setupUploadUI() {
                     submitUploadBtn.innerHTML = `<i class="fa-solid fa-upload"></i> <span>Publish Notes</span>`;
                 }
             }
-        });
+        };
     }
 }
 
@@ -433,19 +461,19 @@ function setupFilterUI() {
     const searchInput = document.getElementById("searchInput");
 
     pills.forEach((pill) => {
-        pill.addEventListener("click", () => {
+        pill.onclick = function () {
             pills.forEach((p) => p.classList.remove("active"));
             pill.classList.add("active");
             activeFormatFilter = pill.dataset.format;
             renderNotes();
-        });
+        };
     });
 
     if (searchInput) {
-        searchInput.addEventListener("input", (e) => {
+        searchInput.oninput = function (e) {
             searchQuery = e.target.value.toLowerCase().trim();
             renderNotes();
-        });
+        };
     }
 }
 
@@ -555,9 +583,9 @@ function renderNotes() {
     });
 
     document.querySelectorAll(".download-btn").forEach((btn) => {
-        btn.addEventListener("click", () => {
+        btn.onclick = function () {
             downloadNote(btn.dataset.id, btn.dataset.url, btn.dataset.filename);
-        });
+        };
     });
 }
 
