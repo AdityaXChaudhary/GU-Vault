@@ -23,14 +23,14 @@
             </div>
 
             <div class="nav-actions">
-                <button type="button" id="openUploadBtn" class="btn btn-primary">
+                <button type="button" id="openUploadBtn" onclick="handleOpenUpload()" class="btn btn-primary">
                     <i class="fa-solid fa-cloud-arrow-up"></i>
                     <span>Upload Notes</span>
                 </button>
 
                 <!-- Logged Out View -->
                 <div id="loggedOutNav">
-                    <button type="button" id="openAuthBtn" class="btn btn-secondary">
+                    <button type="button" id="openAuthBtn" onclick="document.getElementById('authModal').classList.remove('hidden')" class="btn btn-secondary">
                         <i class="fa-regular fa-user"></i>
                         <span>Sign Up / Login</span>
                     </button>
@@ -42,7 +42,7 @@
                         <div id="userAvatar" class="avatar">U</div>
                         <span id="userNameDisplay" class="user-name">User</span>
                     </div>
-                    <button type="button" id="logoutBtn" title="Logout" class="btn-icon-danger">
+                    <button type="button" id="logoutBtn" onclick="handleLogout()" title="Logout" class="btn-icon-danger">
                         <i class="fa-solid fa-right-from-bracket"></i>
                     </button>
                 </div>
@@ -68,15 +68,15 @@
         <!-- Search & Format Filter Bar -->
         <section class="filter-bar glass-card">
             <div class="filter-pills" id="formatFilters">
-                <button type="button" data-format="ALL" class="filter-pill active">All Formats</button>
-                <button type="button" data-format="PDF" class="filter-pill">PDF</button>
-                <button type="button" data-format="PPT" class="filter-pill">PPT / PPTX</button>
-                <button type="button" data-format="DOC" class="filter-pill">DOC / DOCX</button>
+                <button type="button" data-format="ALL" onclick="setFormatFilter('ALL', this)" class="filter-pill active">All Formats</button>
+                <button type="button" data-format="PDF" onclick="setFormatFilter('PDF', this)" class="filter-pill">PDF</button>
+                <button type="button" data-format="PPT" onclick="setFormatFilter('PPT', this)" class="filter-pill">PPT / PPTX</button>
+                <button type="button" data-format="DOC" onclick="setFormatFilter('DOC', this)" class="filter-pill">DOC / DOCX</button>
             </div>
 
             <div class="search-box">
                 <i class="fa-solid fa-magnifying-glass search-icon"></i>
-                <input id="searchInput" type="text" placeholder="Search title, subject, or author...">
+                <input id="searchInput" oninput="handleSearch(this.value)" type="text" placeholder="Search title, subject, or author...">
             </div>
         </section>
 
@@ -108,9 +108,9 @@
     </main>
 
     <!-- AUTH MODAL (Sign Up & Login) -->
-    <div id="authModal" class="modal-overlay hidden">
+    <div id="authModal" onclick="if(event.target===this) this.classList.add('hidden')" class="modal-overlay hidden">
         <div class="modal-card glass-card">
-            <button type="button" id="closeAuthBtn" class="modal-close">
+            <button type="button" id="closeAuthBtn" onclick="document.getElementById('authModal').classList.add('hidden')" class="modal-close">
                 <i class="fa-solid fa-xmark"></i>
             </button>
 
@@ -124,11 +124,11 @@
 
             <!-- Tabs -->
             <div class="auth-tabs">
-                <button type="button" id="tabLogin" class="auth-tab active">Login</button>
-                <button type="button" id="tabSignup" class="auth-tab">Sign Up</button>
+                <button type="button" id="tabLogin" onclick="switchAuthTab('login')" class="auth-tab active">Login</button>
+                <button type="button" id="tabSignup" onclick="switchAuthTab('signup')" class="auth-tab">Sign Up</button>
             </div>
 
-            <form id="authForm" class="form-stack">
+            <form id="authForm" onsubmit="handleAuthSubmit(event)" class="form-stack">
                 <div id="nameGroup" class="form-group hidden">
                     <label for="authName">Your Full Name (Displayed on Uploads)</label>
                     <input type="text" id="authName" placeholder="e.g. Aditya Chaudhary">
@@ -152,9 +152,9 @@
     </div>
 
     <!-- UPLOAD MODAL -->
-    <div id="uploadModal" class="modal-overlay hidden">
+    <div id="uploadModal" onclick="if(event.target===this) this.classList.add('hidden')" class="modal-overlay hidden">
         <div class="modal-card modal-card-lg glass-card">
-            <button type="button" id="closeUploadBtn" class="modal-close">
+            <button type="button" id="closeUploadBtn" onclick="closeUploadModal()" class="modal-close">
                 <i class="fa-solid fa-xmark"></i>
             </button>
 
@@ -167,7 +167,7 @@
                 </p>
             </div>
 
-            <form id="uploadForm" class="form-stack">
+            <form id="uploadForm" onsubmit="handleUploadSubmit(event)" class="form-stack">
                 <div class="form-group">
                     <label for="noteTitle">Note Title *</label>
                     <input type="text" id="noteTitle" required placeholder="e.g. Data Structures Unit 1-3 Complete Notes">
@@ -185,11 +185,11 @@
 
                 <div class="form-group">
                     <label>Select File (PDF, PPT, PPTX, DOC, DOCX only) *</label>
-                    <div id="dropZone" class="drop-zone">
+                    <div id="dropZone" onclick="document.getElementById('fileInput').click()" class="drop-zone">
                         <i class="fa-solid fa-file-circle-plus drop-icon"></i>
                         <p id="selectedFileText" class="drop-text">Click to browse or drag & drop your file here</p>
                         <p class="drop-subtext">Allowed: .pdf, .ppt, .pptx, .doc, .docx (Max 25 MB)</p>
-                        <input type="file" id="fileInput" accept=".pdf,.ppt,.pptx,.doc,.docx,application/pdf,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="hidden">
+                        <input type="file" id="fileInput" onchange="handleFileChange(this)" accept=".pdf,.ppt,.pptx,.doc,.docx" class="hidden">
                     </div>
                     <p id="fileErrorMsg" class="error-msg hidden">
                         <i class="fa-solid fa-circle-exclamation"></i>
@@ -211,8 +211,6 @@
         <span id="toastMsg">Notification</span>
     </div>
 
-    <!-- Supabase JS SDK -->
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="script.js"></script>
 </body>
 </html>
