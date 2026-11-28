@@ -4,8 +4,11 @@
 const SUPABASE_URL = "https://pjhmznuifdhbvgwfpqry.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_7OCnXhxqs8BzXIxCV7E_0w_EneVq-QO";
 
-// Admin Email (Can delete ANY note on GU Vault)
-const ADMIN_EMAIL = "adityachaudharyy.in@gmail.com";
+// Admin Emails (Can delete ANY note on GU Vault)
+const ADMIN_EMAILS = [
+    "adityachaudharyy.in@gmail.com",
+    "agnihotrivaishnavi43@gmail.com"
+];
 
 const ALLOWED_EXTENSIONS = ["pdf", "ppt", "pptx", "doc", "docx"];
 const MAX_FILE_SIZE_MB = 25;
@@ -38,7 +41,8 @@ let authMode = "login";
 
 function isAdminUser() {
     if (!currentUser || !currentUser.email) return false;
-    return currentUser.email.trim().toLowerCase() === ADMIN_EMAIL.toLowerCase();
+    const userEmail = currentUser.email.trim().toLowerCase();
+    return ADMIN_EMAILS.some((adminEmail) => adminEmail.toLowerCase() === userEmail);
 }
 
 // ==========================================
@@ -371,7 +375,6 @@ async function deleteNote(noteId, btnEl) {
     }
 
     try {
-        // 1. Delete database row (enforced by Supabase RLS)
         const dbRes = await fetch(`${SUPABASE_URL}/rest/v1/notes?id=eq.${noteId}`, {
             method: "DELETE",
             headers: {
@@ -385,7 +388,6 @@ async function deleteNote(noteId, btnEl) {
             throw new Error(errData.message || "Failed to delete note from database.");
         }
 
-        // 2. Also remove the file from Supabase Storage bucket
         if (note.file_url && note.file_url.includes("/notes-files/")) {
             const storagePath = note.file_url.split("/notes-files/")[1];
             if (storagePath) {
@@ -399,7 +401,6 @@ async function deleteNote(noteId, btnEl) {
             }
         }
 
-        // 3. Remove from local array and update UI immediately
         allNotes = allNotes.filter((n) => n.id !== noteId);
         updateHeroStats();
         renderNotes();
@@ -566,7 +567,6 @@ function renderNotes() {
             year: "numeric"
         });
 
-        // Show Delete button ONLY if current user is Admin OR owns this note
         const canDelete = Boolean(
             currentUser &&
             accessToken &&
