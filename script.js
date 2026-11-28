@@ -4,85 +4,146 @@
 const SUPABASE_URL = "https://pjhmznuifdhbvgwfpqry.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_7OCnXhxqs8BzXIxCV7E_0w_EneVq-QO";
 
-let sb = null;
-try {
-    if (window.supabase && typeof window.supabase.createClient === "function") {
-        sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-    }
-} catch (initErr) {
-    console.error("Supabase init error:", initErr);
-}
-
 const ALLOWED_EXTENSIONS = ["pdf", "ppt", "pptx", "doc", "docx"];
 const MAX_FILE_SIZE_MB = 25;
 
 let currentUser = null;
+let accessToken = null;
 let allNotes = [];
 let activeFormatFilter = "ALL";
 let searchQuery = "";
 let authMode = "login";
 
 // ==========================================
-// 2. IMMEDIATE INITIALIZATION (Fixes missed DOMContentLoaded)
+// 2. STARTUP
 // ==========================================
-function initApp() {
-    setupAuthUI();
-    setupUploadUI();
-    setupFilterUI();
-
-    if (!sb) {
-        alert("Supabase SDK failed to load. Check your internet connection or ad blocker.");
-        return;
+(function init() {
+    const savedSession = localStorage.getItem("noteshare_session");
+    if (savedSession) {
+        try {
+            const parsed = JSON.parse(savedSession);
+            currentUser = parsed.user || null;
+            accessToken = parsed.access_token || null;
+        } catch (e) {
+            localStorage.removeItem("noteshare_session");
+        }
     }
-
-    checkUserSession();
+    updateAuthNavbar();
     fetchNotes();
-}
-
-if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initApp);
-} else {
-    initApp();
-}
+})();
 
 // ==========================================
-// 3. MODAL HELPERS
+// 3. AUTHENTICATION (DIRECT SUPABASE AUTH API)
 // ==========================================
-function openModal(modalId) {
-    const modal = document.getElementById(modalId);
-    if (!modal) {
-        alert("Modal not found in HTML: " + modalId);
-        return;
+function switchAuthTab(mode) {
+    authMode = mode;
+    const tabLogin = document.getElementById("tabLogin");
+    const tabSignup = document.getElementById("tabSignup");
+    const nameGroup = document.getElementById("nameGroup");
+    const authTitle = document.getElementById("authTitle");
+    const authSubmitBtn = document.getElementById("authSubmitBtn");
+
+    if (mode === "signup") {
+        tabSignup.classList.add("active");
+        tabLogin.classList.remove("active");
+        nameGroup.classList.remove("hidden");
+        authTitle.textContent = "Create Account";
+        authSubmitBtn.textContent = "Sign Up";
+    } else {
+        tabLogin.classList.add("active");
+        tabSignup.classList.remove("active");
+        nameGroup.classList.add("hidden");
+        authTitle.textContent = "Welcome Back";
+        authSubmitBtn.textContent = "Login";
     }
-    modal.classList.remove("hidden");
-    modal.style.display = "flex";
 }
 
-function closeModal(modalId) {
-    const modal = document.getElementById(modalId);
-    if (!modal) return;
-    modal.classList.add("hidden");
-    modal.style.display = "none";
-}
+async function handleAuthSubmit(e) {
+    e.preventDefault();
 
-// ==========================================
-// 4. AUTHENTICATION (SIGN UP / LOGIN / LOGOUT)
-// ==========================================
-async function checkUserSession() {
-    if (!sb) return;
+    const email = document.getElementById("authEmail").value.trim();
+    const password = document.getElementById("authPassword").value;
+    const fullName = document.getElementById("authName").value.trim();
+    const btn = document.getElementById("authSubmitBtn");
+
+    btn.disabled = true;
+    btn.textContent = "Processing...";
+
     try {
-        const { data, error } = await sb.auth.getSession();
-        if (error) console.error("getSession error:", error.message);
-        currentUser = (data && data.session) ? data.session.user : null;
-        updateAuthNavbar();
+        if (authMode === "signup") {
+            if (!fullName) {
+                throw new Error("Please enter your full name so it appears on your uploads.");
+            }
 
-        sb.auth.onAuthStateChange((_event, newSession) => {
-            currentUser = newSession ? newSession.user : null;
+            const res = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "apikey": SUPABASE_ANON_KEY
+                },
+                body: JSON.stringify({
+                    email: email,
+                    password: password,
+                    data: { full_name: fullName }
+                })
+            });
+
+            const data = await res.json();
+            if (!res.ok) {
+                throw new Error(data.msg || data.error_description || data.message || "Sign up failed");
+            }
+
+            if (data.access_token && data.user) {
+                currentUser = data.user;
+                accessToken = data.access_token;
+                localStorage.setItem("noteshare_session", JSON.stringify({ user: currentUser, access_token: accessToken }));
+                updateAuthNavbar();
+                showToast(`Welcome, ${fullName}! Account created.`, "fa-circle-check", "toast-success");
+            } else {
+                alert("Account created! Go to Supabase -> Authentication -> Providers -> Email and turn OFF 'Confirm email', then log in.");
+            }
+        } else {
+            const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "apikey": SUPABASE_ANON_KEY
+                },
+                body: JSON.stringify({
+                    email: email,
+                    password: password
+                })
+            });
+
+            const data = await res.json();
+            if (!res.ok) {
+                throw new Error(data.error_description || data.msg || data.message || "Invalid email or password");
+            }
+
+            currentUser = data.user;
+            accessToken = data.access_token;
+            localStorage.setItem("noteshare_session", JSON.stringify({ user: currentUser, access_token: accessToken }));
             updateAuthNavbar();
-        });
+            showToast("Logged in successfully!", "fa-circle-check", "toast-success");
+        }
+
+        document.getElementById("authForm").reset();
+        document.getElementById("authModal").classList.add("hidden");
     } catch (err) {
-        console.error("Session check error:", err);
+        alert("Auth Error: " + err.message);
+        showToast(err.message, "fa-circle-exclamation", "toast-error");
+    } finally {
+        btn.disabled = false;
+        btn.textContent = authMode === "signup" ? "Sign Up" : "Login";
     }
+}
+
+function handleLogout() {
+    currentUser = null;
+    accessToken = null;
+    localStorage.removeItem("noteshare_session");
+    updateAuthNavbar();
+    showToast("Logged out", "fa-right-from-bracket", "toast-info");
 }
 
 function getUserDisplayName(user) {
@@ -99,14 +160,12 @@ function updateAuthNavbar() {
     const userAvatar = document.getElementById("userAvatar");
     const uploadingAsLabel = document.getElementById("uploadingAsLabel");
 
-    if (!loggedOutNav || !loggedInNav) return;
-
-    if (currentUser) {
+    if (currentUser && accessToken) {
         const displayName = getUserDisplayName(currentUser);
         loggedOutNav.classList.add("hidden");
         loggedInNav.classList.remove("hidden");
-        if (userNameDisplay) userNameDisplay.textContent = displayName;
-        if (userAvatar) userAvatar.textContent = displayName.charAt(0).toUpperCase();
+        userNameDisplay.textContent = displayName;
+        userAvatar.textContent = displayName.charAt(0).toUpperCase();
         if (uploadingAsLabel) uploadingAsLabel.textContent = displayName;
     } else {
         loggedOutNav.classList.remove("hidden");
@@ -114,138 +173,30 @@ function updateAuthNavbar() {
     }
 }
 
-function setupAuthUI() {
-    const authModal = document.getElementById("authModal");
-    const openAuthBtn = document.getElementById("openAuthBtn");
-    const closeAuthBtn = document.getElementById("closeAuthBtn");
-    const tabLogin = document.getElementById("tabLogin");
-    const tabSignup = document.getElementById("tabSignup");
-    const nameGroup = document.getElementById("nameGroup");
-    const authTitle = document.getElementById("authTitle");
-    const authSubmitBtn = document.getElementById("authSubmitBtn");
-    const authForm = document.getElementById("authForm");
-    const logoutBtn = document.getElementById("logoutBtn");
-
-    if (openAuthBtn) {
-        openAuthBtn.onclick = function (e) {
-            e.preventDefault();
-            openModal("authModal");
-        };
+// ==========================================
+// 4. UPLOAD & STRICT FORMAT VALIDATION
+// ==========================================
+function handleOpenUpload() {
+    if (!currentUser || !accessToken) {
+        document.getElementById("authModal").classList.remove("hidden");
+        showToast("Please sign up or login first to upload notes.", "fa-lock", "toast-info");
+        return;
     }
-
-    if (closeAuthBtn) {
-        closeAuthBtn.onclick = function (e) {
-            e.preventDefault();
-            closeModal("authModal");
-        };
-    }
-
-    if (authModal) {
-        authModal.onclick = function (e) {
-            if (e.target === authModal) closeModal("authModal");
-        };
-    }
-
-    if (tabLogin && tabSignup) {
-        tabLogin.onclick = function () {
-            authMode = "login";
-            tabLogin.classList.add("active");
-            tabSignup.classList.remove("active");
-            if (nameGroup) nameGroup.classList.add("hidden");
-            if (authTitle) authTitle.textContent = "Welcome Back";
-            if (authSubmitBtn) authSubmitBtn.textContent = "Login";
-        };
-
-        tabSignup.onclick = function () {
-            authMode = "signup";
-            tabSignup.classList.add("active");
-            tabLogin.classList.remove("active");
-            if (nameGroup) nameGroup.classList.remove("hidden");
-            if (authTitle) authTitle.textContent = "Create Account";
-            if (authSubmitBtn) authSubmitBtn.textContent = "Sign Up";
-        };
-    }
-
-    if (authForm) {
-        authForm.onsubmit = async function (e) {
-            e.preventDefault();
-            if (!sb) {
-                alert("Supabase client is not initialized.");
-                return;
-            }
-
-            const email = document.getElementById("authEmail").value.trim();
-            const password = document.getElementById("authPassword").value;
-            const fullNameInput = document.getElementById("authName");
-            const fullName = fullNameInput ? fullNameInput.value.trim() : "";
-
-            if (authSubmitBtn) {
-                authSubmitBtn.disabled = true;
-                authSubmitBtn.textContent = "Processing...";
-            }
-
-            try {
-                if (authMode === "signup") {
-                    if (!fullName) {
-                        throw new Error("Please enter your full name so it appears on your uploads.");
-                    }
-                    const { data, error } = await sb.auth.signUp({
-                        email: email,
-                        password: password,
-                        options: {
-                            data: { full_name: fullName }
-                        }
-                    });
-                    if (error) throw error;
-
-                    if (data && data.user && !data.session) {
-                        alert("Account created! Go to Supabase -> Authentication -> Providers -> Email and turn OFF 'Confirm email', then log in.");
-                    } else {
-                        showToast(`Welcome, ${fullName}! Account created.`, "fa-circle-check", "toast-success");
-                    }
-                } else {
-                    const { error } = await sb.auth.signInWithPassword({
-                        email: email,
-                        password: password
-                    });
-                    if (error) throw error;
-                    showToast("Logged in successfully!", "fa-circle-check", "toast-success");
-                }
-
-                authForm.reset();
-                closeModal("authModal");
-            } catch (err) {
-                alert("Auth Error: " + (err.message || "Authentication failed."));
-                showToast(err.message || "Authentication failed.", "fa-circle-exclamation", "toast-error");
-            } finally {
-                if (authSubmitBtn) {
-                    authSubmitBtn.disabled = false;
-                    authSubmitBtn.textContent = authMode === "signup" ? "Sign Up" : "Login";
-                }
-            }
-        };
-    }
-
-    if (logoutBtn) {
-        logoutBtn.onclick = async function () {
-            if (!sb) return;
-            await sb.auth.signOut();
-            currentUser = null;
-            updateAuthNavbar();
-            showToast("Logged out", "fa-right-from-bracket", "toast-info");
-        };
-    }
+    updateAuthNavbar();
+    document.getElementById("uploadModal").classList.remove("hidden");
 }
 
-// ==========================================
-// 5. STRICT FILE VALIDATION & UPLOAD
-// ==========================================
+function closeUploadModal() {
+    document.getElementById("uploadModal").classList.add("hidden");
+    document.getElementById("uploadForm").reset();
+    document.getElementById("fileErrorMsg").classList.add("hidden");
+    document.getElementById("selectedFileText").textContent = "Click to browse or drag & drop your file here";
+}
+
 function validateFile(file) {
     if (!file) return { valid: false, message: "Please select a file." };
 
-    const fileName = file.name;
-    const ext = fileName.split(".").pop().toLowerCase();
-
+    const ext = file.name.split(".").pop().toLowerCase();
     if (!ALLOWED_EXTENSIONS.includes(ext)) {
         return {
             valid: false,
@@ -264,217 +215,151 @@ function validateFile(file) {
     return { valid: true, ext: ext.toUpperCase(), sizeFormatted: `${sizeMB.toFixed(2)} MB` };
 }
 
-function setupUploadUI() {
-    const openUploadBtn = document.getElementById("openUploadBtn");
-    const closeUploadBtn = document.getElementById("closeUploadBtn");
-    const uploadModal = document.getElementById("uploadModal");
-    const dropZone = document.getElementById("dropZone");
-    const fileInput = document.getElementById("fileInput");
-    const selectedFileText = document.getElementById("selectedFileText");
+function handleFileChange(input) {
+    const file = input.files && input.files[0];
     const fileErrorMsg = document.getElementById("fileErrorMsg");
-    const uploadForm = document.getElementById("uploadForm");
-    const submitUploadBtn = document.getElementById("submitUploadBtn");
+    const selectedFileText = document.getElementById("selectedFileText");
 
-    if (openUploadBtn) {
-        openUploadBtn.onclick = function (e) {
-            e.preventDefault();
-            if (!currentUser) {
-                openModal("authModal");
-                showToast("Please sign up or login first to upload notes.", "fa-lock", "toast-info");
-                return;
-            }
-            updateAuthNavbar();
-            openModal("uploadModal");
-        };
+    if (!file) return;
+    const check = validateFile(file);
+    if (!check.valid) {
+        fileErrorMsg.querySelector("span").textContent = check.message;
+        fileErrorMsg.classList.remove("hidden");
+        input.value = "";
+        selectedFileText.textContent = "Click to browse or drag & drop your file here";
+    } else {
+        fileErrorMsg.classList.add("hidden");
+        selectedFileText.innerHTML = `<span class="file-selected-name">${escapeHTML(file.name)}</span> (${check.sizeFormatted})`;
+    }
+}
+
+async function handleUploadSubmit(e) {
+    e.preventDefault();
+
+    if (!currentUser || !accessToken) {
+        alert("Please log in first.");
+        return;
     }
 
-    if (closeUploadBtn) {
-        closeUploadBtn.onclick = function (e) {
-            e.preventDefault();
-            closeModal("uploadModal");
-            if (uploadForm) uploadForm.reset();
-            if (fileErrorMsg) fileErrorMsg.classList.add("hidden");
-            if (selectedFileText) selectedFileText.textContent = "Click to browse or drag & drop your file here";
-        };
+    const fileInput = document.getElementById("fileInput");
+    const file = fileInput.files && fileInput.files[0];
+    const validation = validateFile(file);
+
+    if (!validation.valid) {
+        const fileErrorMsg = document.getElementById("fileErrorMsg");
+        fileErrorMsg.querySelector("span").textContent = validation.message;
+        fileErrorMsg.classList.remove("hidden");
+        return;
     }
 
-    if (uploadModal) {
-        uploadModal.onclick = function (e) {
-            if (e.target === uploadModal) closeModal("uploadModal");
-        };
-    }
+    const title = document.getElementById("noteTitle").value.trim();
+    const subject = document.getElementById("noteSubject").value.trim();
+    const description = document.getElementById("noteDesc").value.trim();
+    const authorName = getUserDisplayName(currentUser);
+    const btn = document.getElementById("submitUploadBtn");
 
-    if (dropZone && fileInput) {
-        dropZone.onclick = function () {
-            fileInput.click();
-        };
+    btn.disabled = true;
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Uploading...`;
 
-        dropZone.ondragover = function (e) {
-            e.preventDefault();
-            dropZone.classList.add("drag-active");
-        };
+    try {
+        // 1. Upload binary file to Supabase Storage
+        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+        const storagePath = `${currentUser.id}/${Date.now()}_${safeName}`;
 
-        dropZone.ondragleave = function () {
-            dropZone.classList.remove("drag-active");
-        };
+        const storageRes = await fetch(`${SUPABASE_URL}/storage/v1/object/notes-files/${storagePath}`, {
+            method: "POST",
+            headers: {
+                "apikey": SUPABASE_ANON_KEY,
+                "Authorization": `Bearer ${accessToken}`,
+                "Content-Type": file.type || "application/octet-stream"
+            },
+            body: file
+        });
 
-        dropZone.ondrop = function (e) {
-            e.preventDefault();
-            dropZone.classList.remove("drag-active");
-            if (e.dataTransfer.files.length) {
-                fileInput.files = e.dataTransfer.files;
-                handleFileSelection(e.dataTransfer.files[0]);
-            }
-        };
-
-        fileInput.onchange = function (e) {
-            if (e.target.files.length) {
-                handleFileSelection(e.target.files[0]);
-            }
-        };
-    }
-
-    function handleFileSelection(file) {
-        const check = validateFile(file);
-        if (!check.valid) {
-            if (fileErrorMsg) {
-                const span = fileErrorMsg.querySelector("span");
-                if (span) span.textContent = check.message;
-                fileErrorMsg.classList.remove("hidden");
-            }
-            if (fileInput) fileInput.value = "";
-            if (selectedFileText) selectedFileText.textContent = "Click to browse or drag & drop your file here";
-        } else {
-            if (fileErrorMsg) fileErrorMsg.classList.add("hidden");
-            if (selectedFileText) {
-                selectedFileText.innerHTML = `<span class="file-selected-name">${escapeHTML(file.name)}</span> (${check.sizeFormatted})`;
-            }
+        if (!storageRes.ok) {
+            const errData = await storageRes.json();
+            throw new Error(errData.message || errData.error || "Storage upload failed");
         }
-    }
 
-    if (uploadForm) {
-        uploadForm.onsubmit = async function (e) {
-            e.preventDefault();
+        const publicUrl = `${SUPABASE_URL}/storage/v1/object/public/notes-files/${storagePath}`;
 
-            if (!currentUser) {
-                alert("Please log in first.");
-                return;
-            }
+        // 2. Insert Note Record into PostgreSQL Database
+        const dbRes = await fetch(`${SUPABASE_URL}/rest/v1/notes`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "apikey": SUPABASE_ANON_KEY,
+                "Authorization": `Bearer ${accessToken}`,
+                "Prefer": "return=minimal"
+            },
+            body: JSON.stringify({
+                title: title,
+                subject: subject,
+                description: description,
+                file_name: file.name,
+                file_ext: validation.ext,
+                file_size: validation.sizeFormatted,
+                file_url: publicUrl,
+                author_id: currentUser.id,
+                author_name: authorName,
+                downloads: 0
+            })
+        });
 
-            const file = fileInput && fileInput.files ? fileInput.files[0] : null;
-            const validation = validateFile(file);
-            if (!validation.valid) {
-                if (fileErrorMsg) {
-                    const span = fileErrorMsg.querySelector("span");
-                    if (span) span.textContent = validation.message;
-                    fileErrorMsg.classList.remove("hidden");
-                }
-                return;
-            }
+        if (!dbRes.ok) {
+            const dbErr = await dbRes.json();
+            throw new Error(dbErr.message || "Database insert failed");
+        }
 
-            const title = document.getElementById("noteTitle").value.trim();
-            const subject = document.getElementById("noteSubject").value.trim();
-            const description = document.getElementById("noteDesc").value.trim();
-            const authorName = getUserDisplayName(currentUser);
-
-            if (submitUploadBtn) {
-                submitUploadBtn.disabled = true;
-                submitUploadBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Uploading...`;
-            }
-
-            try {
-                const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-                const storagePath = `${currentUser.id}/${Date.now()}_${safeName}`;
-
-                const { error: uploadError } = await sb.storage
-                    .from("notes-files")
-                    .upload(storagePath, file);
-
-                if (uploadError) throw uploadError;
-
-                const { data: urlData } = sb.storage
-                    .from("notes-files")
-                    .getPublicUrl(storagePath);
-
-                const { error: dbError } = await sb.from("notes").insert([{
-                    title: title,
-                    subject: subject,
-                    description: description,
-                    file_name: file.name,
-                    file_ext: validation.ext,
-                    file_size: validation.sizeFormatted,
-                    file_url: urlData.publicUrl,
-                    author_id: currentUser.id,
-                    author_name: authorName,
-                    downloads: 0
-                }]);
-
-                if (dbError) throw dbError;
-
-                showToast("Notes published successfully!", "fa-circle-check", "toast-success");
-                closeModal("uploadModal");
-                uploadForm.reset();
-                if (selectedFileText) selectedFileText.textContent = "Click to browse or drag & drop your file here";
-                await fetchNotes();
-
-            } catch (err) {
-                alert("Upload Error: " + err.message);
-                showToast("Upload failed: " + err.message, "fa-circle-exclamation", "toast-error");
-            } finally {
-                if (submitUploadBtn) {
-                    submitUploadBtn.disabled = false;
-                    submitUploadBtn.innerHTML = `<i class="fa-solid fa-upload"></i> <span>Publish Notes</span>`;
-                }
-            }
-        };
+        showToast("Notes published successfully!", "fa-circle-check", "toast-success");
+        closeUploadModal();
+        await fetchNotes();
+    } catch (err) {
+        alert("Upload Error: " + err.message);
+        showToast("Upload failed: " + err.message, "fa-circle-exclamation", "toast-error");
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<i class="fa-solid fa-upload"></i> <span>Publish Notes</span>`;
     }
 }
 
 // ==========================================
-// 6. FETCH, FILTER & RENDER NOTES
+// 5. FETCH, FILTER & RENDER NOTES
 // ==========================================
 async function fetchNotes() {
     const loadingState = document.getElementById("loadingState");
     const notesContainer = document.getElementById("notesContainer");
 
-    if (!sb) return;
+    try {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/notes?select=*&order=created_at.desc`, {
+            headers: {
+                "apikey": SUPABASE_ANON_KEY,
+                "Authorization": `Bearer ${SUPABASE_ANON_KEY}`
+            }
+        });
 
-    const { data, error } = await sb
-        .from("notes")
-        .select("*")
-        .order("created_at", { ascending: false });
-
-    if (loadingState) loadingState.classList.add("hidden");
-    if (notesContainer) notesContainer.classList.remove("hidden");
-
-    if (error) {
-        showToast("Error loading notes: " + error.message, "fa-circle-exclamation", "toast-error");
-        return;
+        const data = await res.json();
+        allNotes = Array.isArray(data) ? data : [];
+    } catch (err) {
+        console.error("Fetch notes error:", err);
+        allNotes = [];
     }
 
-    allNotes = data || [];
+    loadingState.classList.add("hidden");
+    notesContainer.classList.remove("hidden");
     renderNotes();
 }
 
-function setupFilterUI() {
-    const pills = document.querySelectorAll(".filter-pill");
-    const searchInput = document.getElementById("searchInput");
+function setFormatFilter(format, btnEl) {
+    activeFormatFilter = format;
+    document.querySelectorAll(".filter-pill").forEach((p) => p.classList.remove("active"));
+    btnEl.classList.add("active");
+    renderNotes();
+}
 
-    pills.forEach((pill) => {
-        pill.onclick = function () {
-            pills.forEach((p) => p.classList.remove("active"));
-            pill.classList.add("active");
-            activeFormatFilter = pill.dataset.format;
-            renderNotes();
-        };
-    });
-
-    if (searchInput) {
-        searchInput.oninput = function (e) {
-            searchQuery = e.target.value.toLowerCase().trim();
-            renderNotes();
-        };
-    }
+function handleSearch(val) {
+    searchQuery = val.toLowerCase().trim();
+    renderNotes();
 }
 
 function getFileBadgeAndIcon(ext) {
@@ -502,8 +387,6 @@ function renderNotes() {
     const emptyState = document.getElementById("emptyState");
     const countBadge = document.getElementById("notesCountBadge");
 
-    if (!container) return;
-
     const filtered = allNotes.filter((note) => {
         const ext = (note.file_ext || "").toUpperCase();
         const matchesFormat =
@@ -521,17 +404,17 @@ function renderNotes() {
         return matchesFormat && matchesSearch;
     });
 
-    if (countBadge) countBadge.textContent = filtered.length;
+    countBadge.textContent = filtered.length;
     container.innerHTML = "";
 
     if (filtered.length === 0) {
         container.classList.add("hidden");
-        if (emptyState) emptyState.classList.remove("hidden");
+        emptyState.classList.remove("hidden");
         return;
     }
 
     container.classList.remove("hidden");
-    if (emptyState) emptyState.classList.add("hidden");
+    emptyState.classList.add("hidden");
 
     filtered.forEach((note) => {
         const { icon, badgeClass } = getFileBadgeAndIcon(note.file_ext);
@@ -573,7 +456,7 @@ function renderNotes() {
                     </div>
                 </div>
 
-                <button type="button" data-id="${note.id}" data-url="${escapeHTML(note.file_url)}" data-filename="${escapeHTML(note.file_name)}" class="download-btn">
+                <button type="button" onclick="downloadNote('${note.id}', '${escapeHTML(note.file_url)}', '${escapeHTML(note.file_name)}')" class="download-btn">
                     <i class="fa-solid fa-download"></i>
                     <span>Download</span>
                 </button>
@@ -581,16 +464,10 @@ function renderNotes() {
         `;
         container.appendChild(card);
     });
-
-    document.querySelectorAll(".download-btn").forEach((btn) => {
-        btn.onclick = function () {
-            downloadNote(btn.dataset.id, btn.dataset.url, btn.dataset.filename);
-        };
-    });
 }
 
 // ==========================================
-// 7. FORCE DIRECT DOWNLOAD FOR ALL USERS
+// 6. DOWNLOAD FOR ALL USERS
 // ==========================================
 async function downloadNote(noteId, fileUrl, fileName) {
     try {
@@ -609,12 +486,20 @@ async function downloadNote(noteId, fileUrl, fileName) {
         window.URL.revokeObjectURL(blobUrl);
 
         const note = allNotes.find((n) => n.id === noteId);
-        if (note && sb) {
+        if (note) {
             note.downloads = (note.downloads || 0) + 1;
             const counterEl = document.getElementById(`dl-${noteId}`);
             if (counterEl) counterEl.textContent = note.downloads;
 
-            await sb.from("notes").update({ downloads: note.downloads }).eq("id", noteId);
+            await fetch(`${SUPABASE_URL}/rest/v1/notes?id=eq.${noteId}`, {
+                method: "PATCH",
+                headers: {
+                    "Content-Type": "application/json",
+                    "apikey": SUPABASE_ANON_KEY,
+                    "Authorization": `Bearer ${SUPABASE_ANON_KEY}`
+                },
+                body: JSON.stringify({ downloads: note.downloads })
+            });
         }
     } catch (err) {
         window.open(fileUrl, "_blank");
@@ -622,14 +507,13 @@ async function downloadNote(noteId, fileUrl, fileName) {
 }
 
 // ==========================================
-// 8. HELPERS
+// 7. HELPERS
 // ==========================================
 function escapeHTML(str) {
-    return String(str || "")
-        .replace(/\x26/g, "&")
-        .replace(/\x3C/g, "<")
-        .replace(/\x3E/g, ">")
-        .replace(/\x22/g, """);
+    const div = document.createElement("div");
+    div.textContent = String(str || "");
+    const q = String.fromCharCode(38) + "quot;";
+    return div.innerHTML.split('"').join(q);
 }
 
 function showToast(message, iconClass, colorClass) {
