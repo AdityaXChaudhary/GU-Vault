@@ -1,8 +1,11 @@
 // ==========================================
-// 1. SUPABASE CONFIGURATION
+// 1. SUPABASE CONFIGURATION (GU VAULT)
 // ==========================================
 const SUPABASE_URL = "https://pjhmznuifdhbvgwfpqry.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_7OCnXhxqs8BzXIxCV7E_0w_EneVq-QO";
+
+// Admin Email (Can delete ANY note on GU Vault)
+const ADMIN_EMAIL = "adityachaudharyy.in@gmail.com";
 
 const ALLOWED_EXTENSIONS = ["pdf", "ppt", "pptx", "doc", "docx"];
 const MAX_FILE_SIZE_MB = 25;
@@ -11,6 +14,7 @@ let currentUser = null;
 let accessToken = null;
 let allNotes = [];
 let activeFormatFilter = "ALL";
+let activeSemesterFilter = "ALL";
 let searchQuery = "";
 let authMode = "login";
 
@@ -18,22 +22,27 @@ let authMode = "login";
 // 2. STARTUP
 // ==========================================
 (function init() {
-    const savedSession = localStorage.getItem("noteshare_session");
+    const savedSession = localStorage.getItem("guvault_session");
     if (savedSession) {
         try {
             const parsed = JSON.parse(savedSession);
             currentUser = parsed.user || null;
             accessToken = parsed.access_token || null;
         } catch (e) {
-            localStorage.removeItem("noteshare_session");
+            localStorage.removeItem("guvault_session");
         }
     }
     updateAuthNavbar();
     fetchNotes();
 })();
 
+function isAdminUser() {
+    if (!currentUser || !currentUser.email) return false;
+    return currentUser.email.trim().toLowerCase() === ADMIN_EMAIL.toLowerCase();
+}
+
 // ==========================================
-// 3. AUTHENTICATION (DIRECT SUPABASE AUTH API)
+// 3. AUTHENTICATION (SIGN UP / LOGIN / LOGOUT)
 // ==========================================
 function switchAuthTab(mode) {
     authMode = mode;
@@ -47,14 +56,14 @@ function switchAuthTab(mode) {
         tabSignup.classList.add("active");
         tabLogin.classList.remove("active");
         nameGroup.classList.remove("hidden");
-        authTitle.textContent = "Create Account";
-        authSubmitBtn.textContent = "Sign Up";
+        authTitle.textContent = "Join GU Vault";
+        authSubmitBtn.textContent = "Create GU Vault Account";
     } else {
         tabLogin.classList.add("active");
         tabSignup.classList.remove("active");
         nameGroup.classList.add("hidden");
-        authTitle.textContent = "Welcome Back";
-        authSubmitBtn.textContent = "Login";
+        authTitle.textContent = "GU Vault Sign In";
+        authSubmitBtn.textContent = "Login to GU Vault";
     }
 }
 
@@ -72,7 +81,7 @@ async function handleAuthSubmit(e) {
     try {
         if (authMode === "signup") {
             if (!fullName) {
-                throw new Error("Please enter your full name so it appears on your uploads.");
+                throw new Error("Please enter your full name so it appears on your GU Vault uploads.");
             }
 
             const res = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
@@ -96,9 +105,10 @@ async function handleAuthSubmit(e) {
             if (data.access_token && data.user) {
                 currentUser = data.user;
                 accessToken = data.access_token;
-                localStorage.setItem("noteshare_session", JSON.stringify({ user: currentUser, access_token: accessToken }));
+                localStorage.setItem("guvault_session", JSON.stringify({ user: currentUser, access_token: accessToken }));
                 updateAuthNavbar();
-                showToast(`Welcome, ${fullName}! Account created.`, "fa-circle-check", "toast-success");
+                renderNotes();
+                showToast(`Welcome to GU Vault, ${fullName}!`, "fa-circle-check", "toast-success");
             } else {
                 alert("Account created! Go to Supabase -> Authentication -> Providers -> Email and turn OFF 'Confirm email', then log in.");
             }
@@ -122,9 +132,10 @@ async function handleAuthSubmit(e) {
 
             currentUser = data.user;
             accessToken = data.access_token;
-            localStorage.setItem("noteshare_session", JSON.stringify({ user: currentUser, access_token: accessToken }));
+            localStorage.setItem("guvault_session", JSON.stringify({ user: currentUser, access_token: accessToken }));
             updateAuthNavbar();
-            showToast("Logged in successfully!", "fa-circle-check", "toast-success");
+            renderNotes();
+            showToast(isAdminUser() ? "Signed in as GU Vault Admin!" : "Signed in to GU Vault!", "fa-circle-check", "toast-success");
         }
 
         document.getElementById("authForm").reset();
@@ -134,16 +145,17 @@ async function handleAuthSubmit(e) {
         showToast(err.message, "fa-circle-exclamation", "toast-error");
     } finally {
         btn.disabled = false;
-        btn.textContent = authMode === "signup" ? "Sign Up" : "Login";
+        btn.textContent = authMode === "signup" ? "Create GU Vault Account" : "Login to GU Vault";
     }
 }
 
 function handleLogout() {
     currentUser = null;
     accessToken = null;
-    localStorage.removeItem("noteshare_session");
+    localStorage.removeItem("guvault_session");
     updateAuthNavbar();
-    showToast("Logged out", "fa-right-from-bracket", "toast-info");
+    renderNotes();
+    showToast("Logged out of GU Vault", "fa-right-from-bracket", "toast-info");
 }
 
 function getUserDisplayName(user) {
@@ -164,7 +176,13 @@ function updateAuthNavbar() {
         const displayName = getUserDisplayName(currentUser);
         loggedOutNav.classList.add("hidden");
         loggedInNav.classList.remove("hidden");
-        userNameDisplay.textContent = displayName;
+
+        if (isAdminUser()) {
+            userNameDisplay.innerHTML = `${escapeHTML(displayName)} <span class="admin-badge">Admin</span>`;
+        } else {
+            userNameDisplay.textContent = displayName;
+        }
+
         userAvatar.textContent = displayName.charAt(0).toUpperCase();
         if (uploadingAsLabel) uploadingAsLabel.textContent = displayName;
     } else {
@@ -179,7 +197,7 @@ function updateAuthNavbar() {
 function handleOpenUpload() {
     if (!currentUser || !accessToken) {
         document.getElementById("authModal").classList.remove("hidden");
-        showToast("Please sign up or login first to upload notes.", "fa-lock", "toast-info");
+        showToast("Please sign up or login first to upload to GU Vault.", "fa-lock", "toast-info");
         return;
     }
     updateAuthNavbar();
@@ -254,15 +272,15 @@ async function handleUploadSubmit(e) {
 
     const title = document.getElementById("noteTitle").value.trim();
     const subject = document.getElementById("noteSubject").value.trim();
+    const semester = parseInt(document.getElementById("noteSemester").value, 10) || 1;
     const description = document.getElementById("noteDesc").value.trim();
     const authorName = getUserDisplayName(currentUser);
     const btn = document.getElementById("submitUploadBtn");
 
     btn.disabled = true;
-    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Uploading...`;
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Uploading to GU Vault...`;
 
     try {
-        // 1. Upload binary file to Supabase Storage
         const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
         const storagePath = `${currentUser.id}/${Date.now()}_${safeName}`;
 
@@ -283,7 +301,6 @@ async function handleUploadSubmit(e) {
 
         const publicUrl = `${SUPABASE_URL}/storage/v1/object/public/notes-files/${storagePath}`;
 
-        // 2. Insert Note Record into PostgreSQL Database
         const dbRes = await fetch(`${SUPABASE_URL}/rest/v1/notes`, {
             method: "POST",
             headers: {
@@ -295,6 +312,7 @@ async function handleUploadSubmit(e) {
             body: JSON.stringify({
                 title: title,
                 subject: subject,
+                semester: semester,
                 description: description,
                 file_name: file.name,
                 file_ext: validation.ext,
@@ -311,7 +329,7 @@ async function handleUploadSubmit(e) {
             throw new Error(dbErr.message || "Database insert failed");
         }
 
-        showToast("Notes published successfully!", "fa-circle-check", "toast-success");
+        showToast("Published to GU Vault!", "fa-circle-check", "toast-success");
         closeUploadModal();
         await fetchNotes();
     } catch (err) {
@@ -319,12 +337,85 @@ async function handleUploadSubmit(e) {
         showToast("Upload failed: " + err.message, "fa-circle-exclamation", "toast-error");
     } finally {
         btn.disabled = false;
-        btn.innerHTML = `<i class="fa-solid fa-upload"></i> <span>Publish Notes</span>`;
+        btn.innerHTML = `<i class="fa-solid fa-upload"></i> <span>Publish to GU Vault</span>`;
     }
 }
 
 // ==========================================
-// 5. FETCH, FILTER & RENDER NOTES
+// 5. DELETE NOTE (ADMIN = ALL | USER = OWN ONLY)
+// ==========================================
+async function deleteNote(noteId, btnEl) {
+    if (!currentUser || !accessToken) {
+        showToast("Please log in first.", "fa-lock", "toast-error");
+        return;
+    }
+
+    const note = allNotes.find((n) => n.id === noteId);
+    if (!note) return;
+
+    const canDelete = isAdminUser() || (note.author_id && note.author_id === currentUser.id);
+    if (!canDelete) {
+        showToast("Permission denied: You can only delete your own uploads.", "fa-ban", "toast-error");
+        return;
+    }
+
+    const confirmMsg = isAdminUser() && note.author_id !== currentUser.id
+        ? `[Admin Action] Permanently delete "${note.title}" uploaded by ${note.author_name}?`
+        : `Permanently delete your note "${note.title}"?`;
+
+    if (!confirm(confirmMsg)) return;
+
+    if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i>`;
+    }
+
+    try {
+        // 1. Delete database row (enforced by Supabase RLS)
+        const dbRes = await fetch(`${SUPABASE_URL}/rest/v1/notes?id=eq.${noteId}`, {
+            method: "DELETE",
+            headers: {
+                "apikey": SUPABASE_ANON_KEY,
+                "Authorization": `Bearer ${accessToken}`
+            }
+        });
+
+        if (!dbRes.ok) {
+            const errData = await dbRes.json();
+            throw new Error(errData.message || "Failed to delete note from database.");
+        }
+
+        // 2. Also remove the file from Supabase Storage bucket
+        if (note.file_url && note.file_url.includes("/notes-files/")) {
+            const storagePath = note.file_url.split("/notes-files/")[1];
+            if (storagePath) {
+                await fetch(`${SUPABASE_URL}/storage/v1/object/notes-files/${storagePath}`, {
+                    method: "DELETE",
+                    headers: {
+                        "apikey": SUPABASE_ANON_KEY,
+                        "Authorization": `Bearer ${accessToken}`
+                    }
+                });
+            }
+        }
+
+        // 3. Remove from local array and update UI immediately
+        allNotes = allNotes.filter((n) => n.id !== noteId);
+        updateHeroStats();
+        renderNotes();
+        showToast("Note deleted from GU Vault.", "fa-trash-can", "toast-info");
+    } catch (err) {
+        alert("Delete Error: " + err.message);
+        showToast("Delete failed: " + err.message, "fa-circle-exclamation", "toast-error");
+        if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.innerHTML = `<i class="fa-solid fa-trash-can"></i>`;
+        }
+    }
+}
+
+// ==========================================
+// 6. FETCH, FILTER (FORMAT + SEMESTER + SEARCH) & RENDER
 // ==========================================
 async function fetchNotes() {
     const loadingState = document.getElementById("loadingState");
@@ -347,7 +438,21 @@ async function fetchNotes() {
 
     loadingState.classList.add("hidden");
     notesContainer.classList.remove("hidden");
+    updateHeroStats();
     renderNotes();
+}
+
+function updateHeroStats() {
+    const filesStat = document.getElementById("totalFilesStat");
+    const authorsStat = document.getElementById("totalAuthorsStat");
+    const downloadsStat = document.getElementById("totalDownloadsStat");
+
+    const uniqueAuthors = new Set(allNotes.map((n) => (n.author_name || "").trim().toLowerCase()).filter(Boolean));
+    const totalDownloads = allNotes.reduce((sum, n) => sum + (Number(n.downloads) || 0), 0);
+
+    if (filesStat) filesStat.textContent = allNotes.length;
+    if (authorsStat) authorsStat.textContent = uniqueAuthors.size;
+    if (downloadsStat) downloadsStat.textContent = totalDownloads;
 }
 
 function setFormatFilter(format, btnEl) {
@@ -357,8 +462,31 @@ function setFormatFilter(format, btnEl) {
     renderNotes();
 }
 
+function setSemesterFilter(semValue) {
+    activeSemesterFilter = semValue;
+    renderNotes();
+}
+
 function handleSearch(val) {
     searchQuery = val.toLowerCase().trim();
+    renderNotes();
+}
+
+function resetAllFilters() {
+    activeFormatFilter = "ALL";
+    activeSemesterFilter = "ALL";
+    searchQuery = "";
+
+    document.querySelectorAll(".filter-pill").forEach((p) => {
+        p.classList.toggle("active", p.dataset.format === "ALL");
+    });
+
+    const semSelect = document.getElementById("semesterFilter");
+    if (semSelect) semSelect.value = "ALL";
+
+    const searchInput = document.getElementById("searchInput");
+    if (searchInput) searchInput.value = "";
+
     renderNotes();
 }
 
@@ -386,22 +514,33 @@ function renderNotes() {
     const container = document.getElementById("notesContainer");
     const emptyState = document.getElementById("emptyState");
     const countBadge = document.getElementById("notesCountBadge");
+    const resetBtn = document.getElementById("resetFiltersBtn");
+
+    const hasActiveFilter = activeFormatFilter !== "ALL" || activeSemesterFilter !== "ALL" || searchQuery !== "";
+    if (resetBtn) resetBtn.classList.toggle("hidden", !hasActiveFilter);
 
     const filtered = allNotes.filter((note) => {
         const ext = (note.file_ext || "").toUpperCase();
+        const semNum = String(note.semester || 1);
+
         const matchesFormat =
             activeFormatFilter === "ALL" ||
             (activeFormatFilter === "PDF" && ext === "PDF") ||
             (activeFormatFilter === "PPT" && (ext === "PPT" || ext === "PPTX")) ||
             (activeFormatFilter === "DOC" && (ext === "DOC" || ext === "DOCX"));
 
+        const matchesSemester =
+            activeSemesterFilter === "ALL" || semNum === String(activeSemesterFilter);
+
+        const semText = `sem ${semNum} semester ${semNum}`;
         const matchesSearch =
             !searchQuery ||
             (note.title || "").toLowerCase().includes(searchQuery) ||
             (note.subject || "").toLowerCase().includes(searchQuery) ||
-            (note.author_name || "").toLowerCase().includes(searchQuery);
+            (note.author_name || "").toLowerCase().includes(searchQuery) ||
+            semText.includes(searchQuery);
 
-        return matchesFormat && matchesSearch;
+        return matchesFormat && matchesSemester && matchesSearch;
     });
 
     countBadge.textContent = filtered.length;
@@ -416,13 +555,29 @@ function renderNotes() {
     container.classList.remove("hidden");
     emptyState.classList.add("hidden");
 
+    const adminLoggedIn = isAdminUser();
+
     filtered.forEach((note) => {
         const { icon, badgeClass } = getFileBadgeAndIcon(note.file_ext);
+        const semLabel = `Sem ${note.semester || 1}`;
         const dateStr = new Date(note.created_at).toLocaleDateString("en-IN", {
             day: "numeric",
             month: "short",
             year: "numeric"
         });
+
+        // Show Delete button ONLY if current user is Admin OR owns this note
+        const canDelete = Boolean(
+            currentUser &&
+            accessToken &&
+            (adminLoggedIn || (note.author_id && note.author_id === currentUser.id))
+        );
+
+        const deleteBtnHTML = canDelete
+            ? `<button type="button" onclick="deleteNote('${note.id}', this)" class="delete-btn" title="${adminLoggedIn && note.author_id !== currentUser.id ? "Admin Delete" : "Delete your note"}">
+                   <i class="fa-solid fa-trash-can"></i>
+               </button>`
+            : "";
 
         const card = document.createElement("div");
         card.className = "glass-card note-card";
@@ -430,7 +585,10 @@ function renderNotes() {
         card.innerHTML = `
             <div>
                 <div class="note-card-top">
-                    <span class="subject-tag">${escapeHTML(note.subject)}</span>
+                    <div class="card-tags-left">
+                        <span class="sem-tag">${escapeHTML(semLabel)}</span>
+                        <span class="subject-tag">${escapeHTML(note.subject)}</span>
+                    </div>
                     <span class="format-badge ${badgeClass}">${escapeHTML(note.file_ext)} • ${escapeHTML(note.file_size)}</span>
                 </div>
 
@@ -456,10 +614,13 @@ function renderNotes() {
                     </div>
                 </div>
 
-                <button type="button" onclick="downloadNote('${note.id}', '${escapeHTML(note.file_url)}', '${escapeHTML(note.file_name)}')" class="download-btn">
-                    <i class="fa-solid fa-download"></i>
-                    <span>Download</span>
-                </button>
+                <div class="card-actions-group">
+                    ${deleteBtnHTML}
+                    <button type="button" onclick="downloadNote('${note.id}', '${escapeHTML(note.file_url)}', '${escapeHTML(note.file_name)}')" class="download-btn">
+                        <i class="fa-solid fa-download"></i>
+                        <span>Download</span>
+                    </button>
+                </div>
             </div>
         `;
         container.appendChild(card);
@@ -467,7 +628,7 @@ function renderNotes() {
 }
 
 // ==========================================
-// 6. DOWNLOAD FOR ALL USERS
+// 7. DOWNLOAD FOR ALL USERS
 // ==========================================
 async function downloadNote(noteId, fileUrl, fileName) {
     try {
@@ -490,6 +651,7 @@ async function downloadNote(noteId, fileUrl, fileName) {
             note.downloads = (note.downloads || 0) + 1;
             const counterEl = document.getElementById(`dl-${noteId}`);
             if (counterEl) counterEl.textContent = note.downloads;
+            updateHeroStats();
 
             await fetch(`${SUPABASE_URL}/rest/v1/notes?id=eq.${noteId}`, {
                 method: "PATCH",
@@ -507,7 +669,7 @@ async function downloadNote(noteId, fileUrl, fileName) {
 }
 
 // ==========================================
-// 7. HELPERS
+// 8. CLIPBOARD-SAFE HTML ESCAPE & TOAST
 // ==========================================
 function escapeHTML(str) {
     const div = document.createElement("div");
